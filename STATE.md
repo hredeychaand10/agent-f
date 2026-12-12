@@ -10,7 +10,7 @@ The agent updates this file at the end of every task. Keep it under 60 lines.
 | M1 | Contracts and auth | done |
 | M2 | Event pipeline | done |
 | M3 | Commands and tasks | done |
-| M4 | Dashboard | todo |
+| M4 | Dashboard | in progress |
 | M5 | Claude Code adapter and runner | todo |
 | M6 | Approvals and policy | todo |
 | M7 | OpenCode adapter | todo |
@@ -19,14 +19,17 @@ The agent updates this file at the end of every task. Keep it under 60 lines.
 | M10 | Hardening and release acceptance | todo |
 
 ## Current
- M3 done (M2, M1 done)
+ M4 in progress (M3, M2, M1 done)
 
 ## Checkpoint
 M2 connector, event queue, WebSocket routes, presence, retention, and load emitter implemented; review fixes applied and `scripts/verify` passes. Real PostgreSQL integration and load acceptance remain blocked: `.env` is absent and local PostgreSQL is not listening.
 
 M3 commands and tasks implemented: REST POST /agents/{id}/tasks, /messages, /interrupt (operator role; 409 offline + agent_busy); command delivery over connector socket with at-least-once semantics, 10s ack timeout (agenthub_command_ack_seconds metric), adapter dedups repeated commandIds (last 1,000); task lifecycle driven by events (queued/running/succeeded/failed/cancelled; interrupt-before-start => cancelled); test-only EchoAdapter in packages/connector/test (never imported from src); integration tests cover start/message/interrupt/busy/offline/ack-timeout/repeated-command/audit. scripts/verify PASS.
 
+M4 dashboard implemented with React/Vite/Tailwind, fleet, live event detail, command controls, and admin agents/credentials/policies/audit screens. `scripts/verify` passes. Browser smoke checks confirm the login screen at desktop and 360 px, with no horizontal overflow. Real PostgreSQL and authenticated browser acceptance remain blocked; `.env` and PostgreSQL are absent.
+
 ## Decisions
+- M4 adds lucide-react for accessible, recognizable dashboard control icons.
 - Docker is deferred. Local PostgreSQL is used (DATABASE_URL and TEST_DATABASE_URL in .env, see docs/LOCAL.md). Compose and Docker files stay unchanged until M10.
 - OpenCode adapter (M7) should spawn `opencode serve` and connect via `@opencode/client` (network client), not `@opencode/sdk` in-process, matching spec 10.3's start-serve→poll-health→connect flow.
 - Auth for OpenCode 2.x is Basic `opencode:${OPENCODE_PASSWORD}`; health endpoint is `/api/info`; interrupt uses `session.interrupt` (not `session.abort`).

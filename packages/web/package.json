@@ -4,9 +4,24 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "vite build",
     "typecheck": "corepack pnpm --dir ../.. run typecheck",
     "lint": "corepack pnpm --dir ../.. run lint",
     "test": "corepack pnpm --dir ../.. run test",
-    "build": "corepack pnpm --dir ../.. run build"
+    "check": "corepack pnpm --dir ../.. run typecheck"
+  },
+  "dependencies": {
+    "lucide-react": "^1.91.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "tailwindcss": "^4.3.5",
+    "vite": "^8.4.2"
   }
 }

@@ -241,8 +241,19 @@ export function registerRoutes(
     { preHandler: [requireRole(["admin", "operator", "viewer"])] },
     async (_request, reply) => {
       const result = await pool.query(
-        `SELECT id, name, kind, lane, host_label, state, last_seen_at, disabled_at
-         FROM agents ORDER BY name`,
+        `SELECT agent.id, agent.name, agent.kind, agent.lane, agent.host_label,
+                agent.state, agent.last_seen_at, agent.disabled_at,
+                task.id AS current_task_id, task.prompt AS current_task_title,
+                task.state AS current_task_state, task.cost_usd::float8 AS current_task_cost_usd
+         FROM agents AS agent
+         LEFT JOIN LATERAL (
+           SELECT id, prompt, state, cost_usd
+           FROM tasks
+           WHERE agent_id = agent.id AND state IN ('queued', 'running')
+           ORDER BY created_at DESC
+           LIMIT 1
+         ) AS task ON true
+         ORDER BY agent.name`,
       );
       reply.send({ agents: result.rows });
     },
@@ -355,6 +366,19 @@ export function registerRoutes(
   );
 
   // ---------------------------------------------------- credentials (admin)
+  server.get<{ Params: { agentId: string } }>(
+    "/agents/:agentId/credentials",
+    { preHandler: [requireRole(["admin"])] },
+    async (request, reply) => {
+      const result = await pool.query(
+        `SELECT id, kind, created_at, expires_at, revoked_at, last_used_at
+         FROM credentials WHERE agent_id = $1 ORDER BY created_at DESC`,
+        [request.params.agentId],
+      );
+      reply.send({ credentials: result.rows });
+    },
+  );
+
   server.post<{ Params: { agentId: string }; Body: { kind?: unknown } }>(
     "/agents/:agentId/credentials",
     { preHandler: [requireRole(["admin"]), requireCsrf] },
@@ -405,6 +429,107 @@ export function registerRoutes(
         operator_id: request.operator!.id,
       });
       reply.send({ ok: true });
+    },
+  );
+
+  server.get(
+    "/policies",
+    { preHandler: [requireRole(["admin"])] },
+    async (_request, reply) => {
+      const result = await pool.query(
+        `SELECT id, agent_id, tool_pattern, decision, priority, created_at
+         FROM policies ORDER BY priority, tool_pattern, agent_id NULLS FIRST`,
+      );
+      reply.send({ policies: result.rows });
+    },
+  );
+
+  server.put<{ Body: { policies?: unknown } }>(
+    "/policies",
+    { preHandler: [requireRole(["admin"]), requireCsrf] },
+    async (request, reply) => {
+      const schema = z.object({
+        policies: z.array(z.object({
+          agent_id: z.string().uuid().nullable().optional(),
+          tool_pattern: z.string().min(1).max(255),
+          decision: z.enum(["allow", "ask", "deny"]),
+          priority: z.number().int().min(0).max(10_000),
+        })).max(1_000),
+      });
+      const parsed = schema.safeParse(request.body);
+      if (!parsed.success) {
+        reply.code(400).send(problem("invalid_request", "Invalid policy list", 400));
+        return;
+      }
+
+      const client = await pool.connect();
+      try {
+        await client.query("BEGIN");
+        await client.query("DELETE FROM policies");
+        for (const policy of parsed.data.policies) {
+          await client.query(
+            `INSERT INTO policies (agent_id, tool_pattern, decision, priority)
+             VALUES ($1, $2, $3, $4)`,
+            [policy.agent_id ?? null, policy.tool_pattern, policy.decision, policy.priority],
+          );
+        }
+        await client.query("COMMIT");
+      } catch (error) {
+        await client.query("ROLLBACK").catch(() => undefined);
+        throw error;
+      } finally {
+        client.release();
+      }
+      await auditLog(pool, "operator", "policies_replace", undefined, {
+        count: parsed.data.policies.length,
+        operator_id: request.operator!.id,
+      });
+      reply.send({ ok: true });
+    },
+  );
+
+  server.get<{
+    Querystring: { actor?: string; action?: string; from?: string; to?: string; limit?: string; offset?: string };
+  }>(
+    "/audit",
+    { preHandler: [requireRole(["admin"])] },
+    async (request, reply) => {
+      const querySchema = z.object({
+        actor: z.enum(["operator", "agent", "system"]).optional(),
+        action: z.string().max(128).optional(),
+        from: z.string().datetime().optional(),
+        to: z.string().datetime().optional(),
+        limit: z.coerce.number().int().min(1).max(100).default(50),
+        offset: z.coerce.number().int().min(0).max(1_000_000).default(0),
+      });
+      const parsed = querySchema.safeParse(request.query);
+      if (!parsed.success) {
+        reply.code(400).send(problem("invalid_request", "Invalid audit filters", 400));
+        return;
+      }
+      const filters: string[] = [];
+      const values: unknown[] = [];
+      if (parsed.data.actor) filters.push(`actor_kind = $${values.push(parsed.data.actor)}`);
+      if (parsed.data.action) filters.push(`action = $${values.push(parsed.data.action)}`);
+      if (parsed.data.from) filters.push(`ts >= $${values.push(parsed.data.from)}`);
+      if (parsed.data.to) filters.push(`ts <= $${values.push(parsed.data.to)}`);
+      const where = filters.length > 0 ? `WHERE ${filters.join(" AND ")}` : "";
+      const count = await pool.query<{ total: string }>(
+        `SELECT count(*)::text AS total FROM audit_log ${where}`,
+        values,
+      );
+      const rows = await pool.query(
+        `SELECT id, ts, actor_kind, actor_id, action, target, detail
+         FROM audit_log ${where} ORDER BY ts DESC, id DESC
+         LIMIT $${values.length + 1} OFFSET $${values.length + 2}`,
+        [...values, parsed.data.limit, parsed.data.offset],
+      );
+      reply.send({
+        entries: rows.rows,
+        total: Number(count.rows[0]?.total ?? 0),
+        limit: parsed.data.limit,
+        offset: parsed.data.offset,
+      });
     },
   );
 

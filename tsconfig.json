@@ -1,7 +1,8 @@
 {
   "compilerOptions": {
     "target": "ES2023",
-    "lib": ["ES2023"],
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "jsx": "react-jsx",
     "module": "NodeNext",
     "moduleResolution": "NodeNext",
     "strict": true,
@@ -13,6 +14,6 @@
     "skipLibCheck": true,
     "types": ["node"]
   },
-  "include": ["packages/**/*.ts", "vitest.config.ts"],
+  "include": ["packages/**/*.ts", "packages/**/*.tsx", "vitest.config.ts"],
   "exclude": ["node_modules", "**/dist/**"]
 }
