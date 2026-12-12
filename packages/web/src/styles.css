@@ -1087,8 +1087,9 @@ button:disabled {
   .admin-agent { grid-template-columns: minmax(0, 1fr) auto; gap: 6px 8px; }
   .admin-agent-main { grid-column: 1; }
   .admin-agent > .state-badge { grid-column: 2; grid-row: 1; }
-  .admin-agent > .text-button { grid-row: 2; }
-  .admin-agent > .text-button:last-child { grid-column: 2; }
+  .admin-actions { grid-column: 1 / -1; display: flex; width: 100%; flex-wrap: wrap; gap: 4px; }
+  .credential-list { grid-column: 1 / -1; width: 100%; }
+  .credential-row { grid-template-columns: minmax(0, 1fr) auto auto; }
   .login-page { display: block; }
   .login-panel { min-height: 100svh; padding: 36px 25px; }
   .login-side { display: none; }

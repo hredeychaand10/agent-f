@@ -1,0 +1,32 @@
+{$HUB_HOST} {
+        encode zstd gzip
+
+        @blocked path /internal/* /metrics
+        respond @blocked 404
+
+        handle /livekit/* {
+                uri strip_prefix /livekit
+                reverse_proxy livekit:7880
+        }
+
+        handle /grafana/* {
+                reverse_proxy grafana:3000
+        }
+
+        @api path /v1/* /mcp /healthz /readyz
+        handle @api {
+                reverse_proxy hub:8080
+        }
+
+        handle {
+                header {
+                        Strict-Transport-Security max-age=31536000
+                        X-Content-Type-Options nosniff
+                        Referrer-Policy no-referrer
+                        Content-Security-Policy "default-src 'self'; connect-src 'self' wss://{$HUB_HOST}; media-src 'self' blob:; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'"
+                }
+                root * /srv/web
+                try_files {path} /index.html
+                file_server
+        }
+}

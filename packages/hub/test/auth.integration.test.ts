@@ -133,6 +133,11 @@ describe("auth integration", () => {
       const body = await res.json() as { operator: { email: string; role: string } };
       expect(body.operator.email).toBe("admin@example.com");
       expect(body.operator.role).toBe("admin");
+      const audit = await pool?.query(
+        "SELECT actor_id FROM audit_log WHERE action = 'login' AND target = $1 ORDER BY ts DESC LIMIT 1",
+        ["admin@example.com"],
+      );
+      expect(audit?.rows[0]?.actor_id).toBe("11111111-1111-1111-1111-111111111111");
     });
 
     it("POST /agents happy path (admin)", async () => {
@@ -180,6 +185,29 @@ describe("auth integration", () => {
       expect(res.status).toBe(200);
     });
 
+    it("PATCH /agents returns 409 for a duplicate name", async () => {
+      const create = await globalThis.fetch(`${base}/v1/agents`, {
+        method: "POST",
+        headers: {
+          Cookie: cookies,
+          "Content-Type": "application/json",
+          "X-CSRF-Token": csrfToken,
+        },
+        body: JSON.stringify({ name: "agent-duplicate", kind: "opencode", lane: "B", host_label: "host-duplicate" }),
+      });
+      expect(create.status).toBe(200);
+      const res = await globalThis.fetch(`${base}/v1/agents/${agentId}`, {
+        method: "PATCH",
+        headers: {
+          Cookie: cookies,
+          "Content-Type": "application/json",
+          "X-CSRF-Token": csrfToken,
+        },
+        body: JSON.stringify({ name: "agent-duplicate" }),
+      });
+      expect(res.status).toBe(409);
+    });
+
     it("POST /agents/:id/credentials returns token once (admin)", async () => {
       const res = await globalThis.fetch(`${base}/v1/agents/${agentId}/credentials`, {
         method: "POST",
@@ -194,6 +222,19 @@ describe("auth integration", () => {
       const body = await res.json() as { token: string; id: string };
       expect(body.token).toMatch(/^ahc_[A-Za-z0-9_-]+$/);
       expect(body.id).toBeTruthy();
+    });
+
+    it("POST /agents/:id/credentials returns 404 for unknown agent", async () => {
+      const res = await globalThis.fetch(`${base}/v1/agents/11111111-1111-4111-8111-111111111111/credentials`, {
+        method: "POST",
+        headers: {
+          Cookie: cookies,
+          "Content-Type": "application/json",
+          "X-CSRF-Token": csrfToken,
+        },
+        body: JSON.stringify({ kind: "connector" }),
+      });
+      expect(res.status).toBe(404);
     });
 
     it("DELETE /credentials/:id revokes (admin)", async () => {

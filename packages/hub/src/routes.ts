@@ -1,5 +1,5 @@
 import { FastifyInstance, FastifyRequest, FastifyReply } from "fastify";
-import { Pool } from "pg";
+import { Pool, type QueryResult } from "pg";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { z } from "zod";
 import {
@@ -287,8 +287,7 @@ export function registerRoutes(
         await auditLog(pool, "operator", "agent_create", result.rows[0].id, {
           name: parsed.name,
           kind: parsed.kind,
-          operator_id: request.operator!.id,
-        });
+        }, request.operator!.id);
         reply.send(result.rows[0]);
       } catch (err: unknown) {
         const message = err instanceof Error ? err.message : String(err);
@@ -331,10 +330,20 @@ export function registerRoutes(
         return;
       }
       values.push(id);
-      const result = await pool.query(
-        `UPDATE agents SET ${sets.join(", ")} WHERE id = $${values.length} RETURNING id, name, disabled_at`,
-        values,
-      );
+      let result: QueryResult<{ id: string; name: string; disabled_at: string | null }>;
+      try {
+        result = await pool.query(
+          `UPDATE agents SET ${sets.join(", ")} WHERE id = $${values.length} RETURNING id, name, disabled_at`,
+          values,
+        );
+      } catch (err: unknown) {
+        const message = err instanceof Error ? err.message : String(err);
+        if (message.includes("unique") || message.includes("duplicate key")) {
+          reply.code(409).send(problem("agent_exists", "Agent name already exists", 409));
+          return;
+        }
+        throw err;
+      }
       if (result.rowCount === 0) {
         reply.code(404).send(problem("not_found", "Agent not found", 404));
         return;
@@ -342,8 +351,7 @@ export function registerRoutes(
       await auditLog(pool, "operator", "agent_update", id, {
         name,
         disabled,
-        operator_id: request.operator!.id,
-      });
+      }, request.operator!.id);
       reply.send(result.rows[0]);
     },
   );
@@ -358,9 +366,7 @@ export function registerRoutes(
         reply.code(404).send(problem("not_found", "Agent not found", 404));
         return;
       }
-      await auditLog(pool, "operator", "agent_delete", id, {
-        operator_id: request.operator!.id,
-      });
+      await auditLog(pool, "operator", "agent_delete", id, {}, request.operator!.id);
       reply.send({ ok: true });
     },
   );
@@ -396,6 +402,11 @@ export function registerRoutes(
       const prefix = parsed.kind === "connector" ? "ahc_" : "ahm_";
       const token = prefix + randomBytes(32).toString("base64url");
       const tokenHash = createHash("sha256").update(token).digest("hex");
+      const agent = await pool.query("SELECT id FROM agents WHERE id = $1", [agentId]);
+      if (agent.rowCount === 0) {
+        reply.code(404).send(problem("not_found", "Agent not found", 404));
+        return;
+      }
       const expiresAt = new Date(Date.now() + 90 * 24 * 60 * 60 * 1000);
       const result = await pool.query(
         `INSERT INTO credentials (id, agent_id, kind, token_hash, expires_at)
@@ -406,8 +417,7 @@ export function registerRoutes(
       await auditLog(pool, "operator", "credential_create", result.rows[0].id, {
         agent_id: agentId,
         kind: parsed.kind,
-        operator_id: request.operator!.id,
-      });
+      }, request.operator!.id);
       reply.send({ id: result.rows[0].id, token }); // token shown once
     },
   );
@@ -425,9 +435,7 @@ export function registerRoutes(
         reply.code(404).send(problem("not_found", "Credential not found or already revoked", 404));
         return;
       }
-      await auditLog(pool, "operator", "credential_revoke", id, {
-        operator_id: request.operator!.id,
-      });
+      await auditLog(pool, "operator", "credential_revoke", id, {}, request.operator!.id);
       reply.send({ ok: true });
     },
   );
@@ -482,8 +490,7 @@ export function registerRoutes(
       }
       await auditLog(pool, "operator", "policies_replace", undefined, {
         count: parsed.data.policies.length,
-        operator_id: request.operator!.id,
-      });
+      }, request.operator!.id);
       reply.send({ ok: true });
     },
   );
