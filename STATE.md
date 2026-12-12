@@ -22,7 +22,7 @@ The agent updates this file at the end of every task. Keep it under 60 lines.
  M4 done (M3, M2, M1 done)
 
 ## Checkpoint
-M2 connector, event queue, WebSocket routes, presence, retention, and load emitter implemented; review fixes applied and `scripts/verify` passes. Real PostgreSQL integration and load acceptance remain blocked: `.env` is absent and local PostgreSQL is not listening.
+M2 connector, event queue, WebSocket routes, presence, retention, and load emitter implemented; review fixes applied and `scripts/verify` passes with local PostgreSQL. The remaining 20-producer load acceptance is for M10.
 
 M3 commands and tasks implemented: REST POST /agents/{id}/tasks, /messages, /interrupt (operator role; 409 offline + agent_busy); command delivery over connector socket with at-least-once semantics, 10s ack timeout (agenthub_command_ack_seconds metric), adapter dedups repeated commandIds (last 1,000); task lifecycle driven by events (queued/running/succeeded/failed/cancelled; interrupt-before-start => cancelled); test-only EchoAdapter in packages/connector/test (never imported from src); integration tests cover start/message/interrupt/busy/offline/ack-timeout/repeated-command/audit. scripts/verify PASS.
 
@@ -62,4 +62,4 @@ M4 dashboard implemented with React/Vite/Tailwind, fleet, live event detail, com
 - M2 (7.1/9.2/11.3): add HubOfflineEvent with source `hub` and `agentSeq: null`; dashboard events accept it; producer sequencing remains unchanged.
 
 ## Blocked
-Docker is deferred. `.env` is absent and local PostgreSQL is not running; PostgreSQL integration and 20-producer load acceptance remain unverified.
+Docker runtime is deferred. Full Playwright acceptance with a live EchoAdapter, 30-second network-cut recovery, and axe-core results remain unverified. The remaining 20-producer load acceptance is for M10.
